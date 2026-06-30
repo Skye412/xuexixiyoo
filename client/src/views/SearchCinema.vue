@@ -1,0 +1,218 @@
+<script setup>
+import { computed, ref } from 'vue';
+import { searchCinema as fetchCinema } from '../Api/cinemaApi.js';
+
+const query = ref('');
+const searchMode = ref('fast');
+const loading = ref(false);
+const error = ref('');
+const searched = ref(false);
+const results = ref([]);
+const copiedLink = ref('');
+
+const MODE_OPTIONS = [
+  {
+    value: 'fast',
+    label: '快速',
+    detail: '单源直搜',
+    description: '优先速度，只查直连源'
+  },
+  {
+    value: 'curated',
+    label: '多端精选',
+    detail: '全部源',
+    description: '覆盖更全，耗时更久'
+  }
+];
+
+const canSearch = computed(() => query.value.trim().length > 0 && !loading.value);
+const loadingMessage = computed(() => (
+  searchMode.value === 'fast' ? '正在快速检索并提取链接...' : '正在多端检索并提取链接...'
+));
+const activeMode = computed(() => MODE_OPTIONS.find((mode) => mode.value === searchMode.value) || MODE_OPTIONS[0]);
+const directLinkCount = computed(() => results.value.reduce((total, item) => total + (item.links?.length || 0), 0));
+
+async function search() {
+  const keyword = query.value.trim();
+
+  if (!keyword) {
+    error.value = '请输入搜索关键词。';
+    return;
+  }
+
+  loading.value = true;
+  error.value = '';
+  searched.value = true;
+  results.value = [];
+  copiedLink.value = '';
+
+  try {
+    const payload = await fetchCinema(keyword, searchMode.value);
+    results.value = payload.results || [];
+  } catch (err) {
+    error.value = err.message || '搜索失败，请稍后再试。';
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function copyText(value) {
+  try {
+    await navigator.clipboard.writeText(value);
+    copiedLink.value = value;
+  } catch {
+    const textarea = document.createElement('textarea');
+    textarea.value = value;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    document.execCommand('copy');
+    document.body.removeChild(textarea);
+    copiedLink.value = value;
+  }
+}
+
+const SOURCE_LABELS = {
+  quark: '夸克',
+  baidu: '百度',
+  aliyun: '阿里云',
+  xunlei: '迅雷',
+  magnet: '磁力',
+  '123pan': '123云盘',
+  unknown: '未知'
+};
+
+const SITE_LABELS = {
+  wp365: 'WP365',
+  yunpan1: '云盘1'
+};
+
+function sourceLabel(source) {
+  return SOURCE_LABELS[source] || '未知';
+}
+
+function siteLabel(site) {
+  return SITE_LABELS[site] || site || 'unknown';
+}
+
+function sourceTagClass(source) {
+  return `source-tag source-tag-${source}`;
+}
+</script>
+
+<template>
+  <main class="page-shell">
+    <header class="app-header">
+      <div>
+        <p class="eyebrow">xuexixiyoo</p>
+        <h1>SearchCinema</h1>
+      </div>
+      <p class="summary">影视资源检索</p>
+    </header>
+
+    <section class="search-panel" aria-label="影视资源搜索">
+      <form class="search-form" @submit.prevent="search">
+        <div class="form-heading">
+          <label for="cinema-query">关键词</label>
+          <span>{{ activeMode.description }}</span>
+        </div>
+
+        <div class="search-row">
+          <input
+            id="cinema-query"
+            v-model="query"
+            maxlength="80"
+            autocomplete="off"
+            placeholder="输入电影或剧集名称"
+          />
+          <button type="submit" :disabled="!canSearch">
+            {{ loading ? '搜索中...' : '搜索' }}
+          </button>
+        </div>
+
+        <div class="mode-selector" role="radiogroup" aria-label="搜索模式">
+          <label v-for="mode in MODE_OPTIONS" :key="mode.value" :class="{ active: searchMode === mode.value }">
+            <input v-model="searchMode" type="radio" :value="mode.value" />
+            <span>{{ mode.label }}</span>
+            <small>{{ mode.detail }}</small>
+          </label>
+        </div>
+      </form>
+
+      <p v-if="error" class="status-strip status-error" role="alert">{{ error }}</p>
+      <div v-else-if="loading" class="status-strip status-loading">
+        <div class="loading-dots">
+          <span></span><span></span><span></span>
+        </div>
+        <span>{{ loadingMessage }}</span>
+      </div>
+      <p v-else-if="searched && results.length === 0" class="status-strip">没有找到可展示结果。</p>
+      <p v-else-if="results.length" class="status-strip">
+        找到 {{ results.length }} 条结果，{{ directLinkCount }} 个可复制链接。
+      </p>
+      <p v-else class="status-strip">等待搜索。</p>
+    </section>
+
+    <section v-if="results.length" class="results-panel" aria-live="polite">
+      <div class="results-header">
+        <div>
+          <p class="section-label">Results</p>
+          <h2>搜索结果</h2>
+        </div>
+        <div class="result-summary">
+          <span>{{ activeMode.label }}</span>
+          <span>{{ results.length }} 条</span>
+          <span>{{ directLinkCount }} 链接</span>
+        </div>
+      </div>
+
+      <div class="results-list">
+        <article v-for="(item, index) in results" :key="`${item.site}-${index}-${item.title}`" class="result-row">
+          <div class="result-index">{{ String(index + 1).padStart(2, '0') }}</div>
+
+          <div class="result-content">
+            <div class="result-main">
+              <h3>{{ item.title }}</h3>
+              <p>{{ siteLabel(item.site) }}</p>
+            </div>
+
+            <div class="result-meta">
+              <span :class="sourceTagClass(item.source)">{{ sourceLabel(item.source) }}</span>
+              <span class="score-tag">{{ item.score }} 分</span>
+              <span class="link-count-tag">{{ item.links.length ? `${item.links.length} 个链接` : '暂无直链' }}</span>
+            </div>
+          </div>
+
+          <div class="result-links">
+            <div v-if="item.sourcePageUrl" class="link-row source-page-row">
+              <div class="link-body">
+                <span class="link-source">爬取页面</span>
+                <a :href="item.sourcePageUrl" target="_blank" rel="noreferrer">
+                  {{ item.sourcePageUrl }}
+                </a>
+              </div>
+              <button class="copy-button" :class="{ copied: copiedLink === item.sourcePageUrl }" type="button" @click="copyText(item.sourcePageUrl)">
+                {{ copiedLink === item.sourcePageUrl ? '已复制' : '复制' }}
+              </button>
+            </div>
+
+            <div v-for="link in item.links" :key="link.url" class="link-row">
+              <div class="link-body">
+                <span class="link-source">{{ sourceLabel(link.source) }}</span>
+                <a :href="link.url" target="_blank" rel="noreferrer">{{ link.url }}</a>
+                <span v-if="link.code" class="link-code">提取码 {{ link.code }}</span>
+              </div>
+              <button class="copy-button" :class="{ copied: copiedLink === link.url }" type="button" @click="copyText(link.url)">
+                {{ copiedLink === link.url ? '已复制' : '复制' }}
+              </button>
+            </div>
+
+            <p v-if="!item.links.length" class="availability">这个结果暂时没有提取到直接网盘链接。</p>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+</template>

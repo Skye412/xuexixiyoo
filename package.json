@@ -1,0 +1,21 @@
+{
+  "name": "xuexixiyoo-blog",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal blog with public cinema search powered by a private Express bridge.",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:server": "npm run dev --workspace server",
+    "dev:client": "npm run dev --workspace client",
+    "test": "npm test --workspace server",
+    "build": "npm run build --workspace client"
+  },
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "overrides": {
+    "vite": "8.0.16",
+    "esbuild": "0.28.1"
+  }
+}
