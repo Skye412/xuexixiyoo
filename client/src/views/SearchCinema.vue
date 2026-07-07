@@ -1,7 +1,10 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { searchCinema as fetchCinema } from '../Api/cinemaApi.js';
 
+const router = useRouter();
+const SEARCH_STATE_KEY = 'xuexixiyoo:cinema-search-state';
 const query = ref('');
 const searchMode = ref('fast');
 const loading = ref(false);
@@ -49,6 +52,7 @@ async function search() {
   try {
     const payload = await fetchCinema(keyword, searchMode.value);
     results.value = payload.results || [];
+    saveSearchState();
   } catch (err) {
     error.value = err.message || '搜索失败，请稍后再试。';
   } finally {
@@ -73,6 +77,77 @@ async function copyText(value) {
     copiedLink.value = value;
   }
 }
+
+function openExternal(value) {
+  window.open(value, '_blank', 'noopener,noreferrer');
+}
+
+function openDirectory(link, item) {
+  saveSearchState();
+
+  router.push({
+    name: 'CinemaDetail',
+    query: {
+      url: link.url,
+      title: item.title,
+      source: link.source
+    }
+  });
+}
+
+function firstQuarkLink(item) {
+  return item?.links?.find((link) => link.source === 'quark' && link.url) || null;
+}
+
+function openItemDirectory(item) {
+  const link = firstQuarkLink(item);
+
+  if (link) {
+    openDirectory(link, item);
+  }
+}
+
+function handleItemKeydown(event, item) {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    openItemDirectory(item);
+  }
+}
+
+function saveSearchState() {
+  sessionStorage.setItem(SEARCH_STATE_KEY, JSON.stringify({
+    query: query.value,
+    searchMode: searchMode.value,
+    searched: searched.value,
+    results: results.value,
+    scrollY: window.scrollY
+  }));
+}
+
+async function restoreSearchState() {
+  try {
+    const raw = sessionStorage.getItem(SEARCH_STATE_KEY);
+
+    if (!raw) {
+      return;
+    }
+
+    const state = JSON.parse(raw);
+    query.value = typeof state.query === 'string' ? state.query : '';
+    searchMode.value = typeof state.searchMode === 'string' ? state.searchMode : 'fast';
+    searched.value = Boolean(state.searched);
+    results.value = Array.isArray(state.results) ? state.results : [];
+    await nextTick();
+
+    if (Number.isFinite(Number(state.scrollY)) && Number(state.scrollY) > 0) {
+      window.scrollTo({ top: Number(state.scrollY), left: 0, behavior: 'auto' });
+    }
+  } catch {
+    sessionStorage.removeItem(SEARCH_STATE_KEY);
+  }
+}
+
+onMounted(restoreSearchState);
 
 const SOURCE_LABELS = {
   quark: '夸克',
@@ -109,7 +184,7 @@ function sourceTagClass(source) {
         <p class="eyebrow">xuexixiyoo</p>
         <h1>SearchCinema</h1>
       </div>
-      <p class="summary">影视资源检索</p>
+      <p class="summary">影视资源检索工作台</p>
     </header>
 
     <section class="search-panel" aria-label="影视资源搜索">
@@ -169,7 +244,16 @@ function sourceTagClass(source) {
       </div>
 
       <div class="results-list">
-        <article v-for="(item, index) in results" :key="`${item.site}-${index}-${item.title}`" class="result-row">
+        <article
+          v-for="(item, index) in results"
+          :key="`${item.site}-${index}-${item.title}`"
+          class="result-row"
+          :class="{ 'result-row-clickable': firstQuarkLink(item) }"
+          :tabindex="firstQuarkLink(item) ? 0 : undefined"
+          :role="firstQuarkLink(item) ? 'button' : undefined"
+          @click="openItemDirectory(item)"
+          @keydown="handleItemKeydown($event, item)"
+        >
           <div class="result-index">{{ String(index + 1).padStart(2, '0') }}</div>
 
           <div class="result-content">
@@ -185,28 +269,43 @@ function sourceTagClass(source) {
             </div>
           </div>
 
-          <div class="result-links">
-            <div v-if="item.sourcePageUrl" class="link-row source-page-row">
-              <div class="link-body">
-                <span class="link-source">爬取页面</span>
-                <a :href="item.sourcePageUrl" target="_blank" rel="noreferrer">
-                  {{ item.sourcePageUrl }}
-                </a>
+          <div class="result-links" @keydown.stop>
+            <div class="resource-actions">
+              <div class="resource-actions-head">
+                <span>资源操作</span>
+                <strong>{{ item.links.length || 0 }}</strong>
               </div>
-              <button class="copy-button" :class="{ copied: copiedLink === item.sourcePageUrl }" type="button" @click="copyText(item.sourcePageUrl)">
-                {{ copiedLink === item.sourcePageUrl ? '已复制' : '复制' }}
-              </button>
-            </div>
 
-            <div v-for="link in item.links" :key="link.url" class="link-row">
-              <div class="link-body">
-                <span class="link-source">{{ sourceLabel(link.source) }}</span>
-                <a :href="link.url" target="_blank" rel="noreferrer">{{ link.url }}</a>
-                <span v-if="link.code" class="link-code">提取码 {{ link.code }}</span>
+              <div v-if="firstQuarkLink(item)" class="primary-action">
+                <span>目录详情</span>
+                <button class="open-button" type="button" @click.stop="openItemDirectory(item)">
+                  查看目录
+                </button>
               </div>
-              <button class="copy-button" :class="{ copied: copiedLink === link.url }" type="button" @click="copyText(link.url)">
-                {{ copiedLink === link.url ? '已复制' : '复制' }}
-              </button>
+
+              <div v-if="item.sourcePageUrl" class="compact-link-row">
+                <span>源页面</span>
+                <div class="link-actions">
+                  <button class="copy-button" type="button" @click.stop="openExternal(item.sourcePageUrl)">
+                    打开
+                  </button>
+                  <button class="copy-button" :class="{ copied: copiedLink === item.sourcePageUrl }" type="button" @click.stop="copyText(item.sourcePageUrl)">
+                    {{ copiedLink === item.sourcePageUrl ? '已复制' : '复制' }}
+                  </button>
+                </div>
+              </div>
+
+              <div v-for="link in item.links" :key="link.url" class="compact-link-row">
+                <span>{{ sourceLabel(link.source) }}</span>
+                <div class="link-actions">
+                  <button class="copy-button" type="button" @click.stop="openExternal(link.url)">
+                    打开
+                  </button>
+                  <button class="copy-button" :class="{ copied: copiedLink === link.url }" type="button" @click.stop="copyText(link.url)">
+                    {{ copiedLink === link.url ? '已复制' : '复制' }}
+                  </button>
+                </div>
+              </div>
             </div>
 
             <p v-if="!item.links.length" class="availability">这个结果暂时没有提取到直接网盘链接。</p>

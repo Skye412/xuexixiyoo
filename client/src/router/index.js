@@ -10,6 +10,11 @@ const routes = [
     path: '/SearchCinema',
     name: 'SearchCinema',
     component: () => import('../views/SearchCinema.vue')
+  },
+  {
+    path: '/SearchCinema/detail',
+    name: 'CinemaDetail',
+    component: () => import('../views/CinemaDetail.vue')
   }
 ];
 

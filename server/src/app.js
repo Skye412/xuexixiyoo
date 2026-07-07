@@ -9,6 +9,7 @@ const cinemaRoutes = require('./routes/cinema');
 const app = express();
 
 app.disable('x-powered-by');
+app.use(express.json({ limit: '64kb' }));
 
 // ─── 路由挂载 ───────────────────────────────────
 app.use(cinemaRoutes);

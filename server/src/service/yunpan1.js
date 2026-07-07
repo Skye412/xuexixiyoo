@@ -166,14 +166,14 @@ async function extractYunpan1Links(result, options = {}) {
 function extractCloudLinks(raw) {
   const text = decodeHtml(String(raw || ''));
   const links = [];
-  const pattern = /https?:\/\/(?:pan\.quark\.cn\/s\/[A-Za-z0-9]+|pan\.baidu\.com\/s\/[^\s<"']+|www\.aliyundrive\.com\/s\/[^\s<"']+|www\.123pan\.com\/s\/[^\s<"']+)/giu;
+  const pattern = /https?:\/\/(?:pan\.quark\.cn\/s\/[A-Za-z0-9]+(?:\?[^\s<"']+)?|pan\.baidu\.com\/s\/[^\s<"']+|www\.aliyundrive\.com\/s\/[^\s<"']+|www\.123pan\.com\/s\/[^\s<"']+)/giu;
 
   for (const match of text.matchAll(pattern)) {
-    const url = match[0].replace(/[，。,.、）)\]]+$/u, '');
+    const url = cleanCloudUrl(match[0]);
     links.push({
       source: sourceFromUrl(url),
       url,
-      code: extractCodeNear(text, match.index + match[0].length)
+      code: extractCodeFromUrl(url) || extractCodeNear(text, match.index + match[0].length)
     });
   }
 
@@ -206,6 +206,22 @@ function isGuestBlocked(html) {
   return text.includes('游客') && text.includes('无法进行此操作')
     || text.includes('所在的用户组')
     || text.includes('需要先登录');
+}
+
+function cleanCloudUrl(url) {
+  return String(url || '').replace(/[，。,.、；;）)\]]+$/u, '');
+}
+
+function extractCodeFromUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.searchParams.get('pwd')
+      || url.searchParams.get('password')
+      || url.searchParams.get('passcode')
+      || '';
+  } catch {
+    return '';
+  }
 }
 
 module.exports = {
